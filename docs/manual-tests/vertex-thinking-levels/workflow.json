@@ -1,0 +1,117 @@
+{
+  "name": "Vertex thinking level probe",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b1",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Adjust these values before the run\nconst PROJECT_ID = 'gen-lang-client-0810912258';\nconst LOCATION = 'global';\nconst GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-4-neon'];\nconst CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'];\nconst GEMINI_LEVELS = ['(none)', 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX', 'BUDGET_1024'];\nconst CLAUDE_EFFORTS = ['(none)', 'low', 'medium', 'high', 'xhigh', 'max'];\nconst PROMPT = 'What is 17 * 23? Answer with the number only.';\n\nconst host = LOCATION === 'global' ? 'aiplatform.googleapis.com' : `${LOCATION}-aiplatform.googleapis.com`;\nconst base = `https://${host}/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers`;\nconst items = [];\n\nfor (const model of GEMINI_MODELS) {\n  for (const level of GEMINI_LEVELS) {\n    const generationConfig = {};\n    if (level === 'BUDGET_1024') generationConfig.thinkingConfig = { thinkingBudget: 1024 };\n    else if (level !== '(none)') generationConfig.thinkingConfig = { thinkingLevel: level };\n    items.push({ json: {\n      provider: 'gemini', model, level,\n      url: `${base}/google/models/${model}:generateContent`,\n      body: { contents: [{ role: 'user', parts: [{ text: PROMPT }] }], generationConfig },\n    } });\n  }\n}\n\nfor (const model of CLAUDE_MODELS) {\n  for (const effort of CLAUDE_EFFORTS) {\n    const body = { anthropic_version: 'vertex-2023-10-16', max_tokens: 2048, messages: [{ role: 'user', content: PROMPT }] };\n    if (effort !== '(none)') body.output_config = { effort };\n    items.push({ json: { provider: 'claude', model, level: effort, url: `${base}/anthropic/models/${model}:rawPredict`, body } });\n  }\n}\n\nreturn items;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "b2",
+      "name": "Test matrix"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "b3",
+      "name": "Call Vertex",
+      "credentials": {
+        "googleApi": {
+          "id": "wjv8kKaJfyebTRpA",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pair each response with its request. Order is kept by the HTTP Request node.\nconst requests = $('Test matrix').all();\nreturn $input.all().map((item, i) => {\n  const req = requests[i].json;\n  const res = item.json;\n  const status = res.statusCode ?? (res.error ? 'error' : 200);\n  const body = res.body ?? res;\n  const errorMessage = body?.error?.message ?? res.error?.message ?? '';\n  const usage = body?.usageMetadata ?? body?.usage ?? {};\n  return { json: {\n    provider: req.provider,\n    model: req.model,\n    level: req.level,\n    status,\n    accepted: status === 200,\n    thinkingTokens: usage.thoughtsTokenCount ?? null,\n    outputTokens: usage.candidatesTokenCount ?? usage.output_tokens ?? null,\n    error: String(errorMessage).slice(0, 300),\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "b4",
+      "name": "Evaluate"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Test matrix",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test matrix": {
+      "main": [
+        [
+          {
+            "node": "Call Vertex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Vertex": {
+      "main": [
+        [
+          {
+            "node": "Evaluate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {}
+}
