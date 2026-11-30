@@ -1,0 +1,168 @@
+{
+  "name": "Vertex node thinking level test",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c1",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Adjust these values before the run\nconst MODELS = ['gemini-3.5-flash', 'gemini-4-neon'];\n// '' = Model Default. 'ultra' checks that the node passes unknown names to the API.\nconst LEVELS = ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];\n\nconst items = [];\nfor (const model of MODELS) {\n  for (const level of LEVELS) items.push({ json: { model, level } });\n}\nreturn items;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "id": "c2",
+      "name": "Test matrix"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        400,
+        0
+      ],
+      "id": "c3",
+      "name": "Loop"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "What is 17 * 23? Answer with the number only."
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        640,
+        100
+      ],
+      "id": "c4",
+      "name": "Ask model",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "projectId": {
+          "__rl": true,
+          "value": "gen-lang-client-0810912258",
+          "mode": "id"
+        },
+        "modelName": "={{ $('Loop').item.json.model }}",
+        "options": {
+          "thinkingLevel": "={{ $('Loop').item.json.level }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleVertex",
+      "typeVersion": 1,
+      "position": [
+        640,
+        300
+      ],
+      "id": "c5",
+      "name": "Google Vertex Chat Model",
+      "credentials": {
+        "googleApi": {
+          "id": "wjv8kKaJfyebTRpA",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per model and level. The chain returns an error field when the call fails.\nconst req = $('Loop').item.json;\nconst res = $input.item.json;\nconst error = res.error ? String(res.error.message ?? res.error).slice(0, 300) : '';\nreturn { json: {\n  model: req.model,\n  level: req.level || '(model default)',\n  accepted: !error,\n  answer: error ? '' : String(res.text ?? '').trim().slice(0, 50),\n  error,\n} };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "c6",
+      "name": "Record result"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Test matrix",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test matrix": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Ask model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask model": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record result": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Vertex Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Ask model",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {}
+}
